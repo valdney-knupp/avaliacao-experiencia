@@ -49,6 +49,19 @@ routerAdd(
 
     try {
       const targetUser = $app.findRecordById('_pb_users_auth_', targetUserId)
+
+      // Isolamento entre empresas: o administrador só redefine senha de usuários da própria empresa (client).
+      // O administrador mestre (valdknupp@gmail.com) continua podendo gerenciar qualquer usuário.
+      const requesterEmail = authRecord.getString('email').toLowerCase()
+      const isMasterAdmin = requesterEmail === 'valdknupp@gmail.com'
+      const requesterClient = authRecord.getString('client')
+      const targetClient = targetUser.getString('client')
+      if (!isMasterAdmin && requesterClient !== targetClient) {
+        return e.json(403, {
+          error: 'Acesso negado: você não pode redefinir a senha de usuários de outra empresa.',
+        })
+      }
+
       targetUser.setPassword(newPassword)
       $app.save(targetUser)
 
