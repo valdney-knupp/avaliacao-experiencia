@@ -56,6 +56,41 @@ const STRIPE_PRICES_MAP = {
     moduleLabel: 'Combo Experiência + Desempenho (Anual)',
     amountCents: 389700,
   },
+
+  // Preços ANUAIS de pagamento ÚNICO (à vista) — Pix + cartão (sem renovação automática)
+  // Os preços anuais RECORRENTES acima (price_1UW0OhL..., price_1UZs22L..., price_1UZs2HL...)
+  // permanecem mapeados apenas para renovações de assinaturas já existentes (webhook);
+  // novos checkouts anuais NÃO os utilizam mais.
+  price_1UaLhRLpoAima4qdVNRMJczt: {
+    module: 'experiencia',
+    interval: 'year',
+    days: 365,
+    planName: 'ANUAL',
+    moduleLabel: 'Avaliação de Experiência (Anual à vista)',
+    amountCents: 289900,
+    paymentType: 'one_time',
+    pix: true,
+  },
+  price_1UaLhvLpoAima4qdEfXrxBaS: {
+    module: 'desempenho',
+    interval: 'year',
+    days: 365,
+    planName: 'ANUAL',
+    moduleLabel: 'Avaliação de Desempenho (Anual à vista)',
+    amountCents: 139900,
+    paymentType: 'one_time',
+    pix: true,
+  },
+  price_1UaLiALpoAima4qddhzJPnzs: {
+    module: 'combo',
+    interval: 'year',
+    days: 365,
+    planName: 'ANUAL',
+    moduleLabel: 'Combo Experiência + Desempenho (Anual à vista)',
+    amountCents: 389700,
+    paymentType: 'one_time',
+    pix: true,
+  },
 }
 
 // 1. Rota para consultar as ofertas e payment links
@@ -75,12 +110,14 @@ routerAdd('GET', '/backend/v1/billing/offers', (e) => {
         interval: 'month',
       },
       annual: {
-        price_id: 'price_1UW0OhLpoAima4qdRW4Xmqs0',
-        payment_link: 'https://buy.stripe.com/aFa7sMgzAf0342ga5R3Nm02',
+        price_id: 'price_1UaLhRLpoAima4qdVNRMJczt',
+        payment_link: '',
         price_label: '2.899,00',
         amount_cents: 289900,
         interval: 'year',
         badge: '2 meses grátis • Economia de R$ 665',
+        payment_type: 'one_time',
+        pix: true,
       },
     },
     desempenho: {
@@ -96,12 +133,14 @@ routerAdd('GET', '/backend/v1/billing/offers', (e) => {
         interval: 'month',
       },
       annual: {
-        price_id: 'price_1UZs22LpoAima4qd2xUCt4c3',
+        price_id: 'price_1UaLhvLpoAima4qdEfXrxBaS',
         payment_link: '',
         price_label: '1.399,00',
         amount_cents: 139900,
         interval: 'year',
         badge: 'Economia de R$ 401/ano',
+        payment_type: 'one_time',
+        pix: true,
       },
     },
     combo: {
@@ -118,12 +157,14 @@ routerAdd('GET', '/backend/v1/billing/offers', (e) => {
         badge: 'Economia de R$ 50/mês vs módulos separados',
       },
       annual: {
-        price_id: 'price_1UZs2HLpoAima4qdkMumJCvL',
+        price_id: 'price_1UaLiALpoAima4qddhzJPnzs',
         payment_link: '',
         price_label: '3.897,00',
         amount_cents: 389700,
         interval: 'year',
         badge: 'Melhor Valor • Economia de R$ 401 no ano',
+        payment_type: 'one_time',
+        pix: true,
       },
     },
   }
@@ -139,7 +180,10 @@ routerAdd('GET', '/backend/v1/billing/checkout-link', (e) => {
     customerEmail,
     customSuccessUrl,
     customCancelUrl,
+    opts,
   ) {
+    opts = opts || {}
+    const isOneTime = opts.mode === 'payment'
     let appUrl = 'https://avaliacao-de-experiencia-67c4f.goskip.app'
     try {
       const envUrl = $os.getenv('SITE_URL')
@@ -150,19 +194,17 @@ routerAdd('GET', '/backend/v1/billing/checkout-link', (e) => {
     const successUrl = customSuccessUrl || `${appUrl}/obrigado?session_id={CHECKOUT_SESSION_ID}`
     const cancelUrl = customCancelUrl || `${appUrl}/#precos`
 
-    // 1. Payment Links oficiais diretos conhecidos (Experiência)
-    if (priceId === 'price_1UW08YLpoAima4qdNrVsYYC5') {
+    // 1. Payment Links oficiais diretos conhecidos (Experiência — apenas MENSAL recorrente)
+    // O ANUAL de Experiência agora usa sessão mode=payment (pagamento único com Pix),
+    // criada ao vivo — NÃO redireciona mais para o payment link legado.
+    if (priceId === 'price_1UW08YLpoAima4qdNrVsYYC5' && !isOneTime) {
       let link = 'https://buy.stripe.com/14AdRa2IK9FJ42gfqb3Nm00'
-      if (customerEmail) link += `?prefilled_email=${encodeURIComponent(customerEmail)}`
-      return { url: link, session_id: '' }
-    }
-    if (priceId === 'price_1UW0OhLpoAima4qdRW4Xmqs0') {
-      let link = 'https://buy.stripe.com/aFa7sMgzAf0342ga5R3Nm02'
       if (customerEmail) link += `?prefilled_email=${encodeURIComponent(customerEmail)}`
       return { url: link, session_id: '' }
     }
 
     // 2. Conector Stripe owner ($connectors.executeAsOwner) para Desempenho e Combo
+    // (e para o ANUAL à vista de todos os módulos, inclusive Experiência)
     let sessionUrl = ''
     let sessionId = ''
     let connectorError = ''
@@ -170,7 +212,7 @@ routerAdd('GET', '/backend/v1/billing/checkout-link', (e) => {
     if (typeof $connectors !== 'undefined' && typeof $connectors.executeAsOwner === 'function') {
       try {
         const connectorArgs = {
-          mode: 'subscription',
+          mode: isOneTime ? 'payment' : 'subscription',
           line_items: [
             {
               price: priceId,
@@ -182,11 +224,23 @@ routerAdd('GET', '/backend/v1/billing/checkout-link', (e) => {
           allow_promotion_codes: true,
         }
 
+        if (isOneTime) {
+          connectorArgs.payment_method_types = ['pix', 'card']
+          connectorArgs.metadata = {
+            price_id: priceId,
+            plan: 'ANUAL',
+            payment_type: 'one_time',
+            pix: 'enabled',
+          }
+        }
+
         if (customerEmail) {
           connectorArgs.customer_email = customerEmail
         }
 
-        console.log(`[stripe_checkout] Chamando conector Stripe para price_id: ${priceId}`)
+        console.log(
+          `[stripe_checkout] Chamando conector Stripe (mode=${isOneTime ? 'payment' : 'subscription'}) para price_id: ${priceId}`,
+        )
         let connRes = null
         try {
           connRes = $connectors.executeAsOwner('STRIPE_CREATE_CHECKOUT_SESSION', connectorArgs)
@@ -243,7 +297,7 @@ routerAdd('GET', '/backend/v1/billing/checkout-link', (e) => {
 
     if (stripeKey) {
       const params = [
-        'mode=subscription',
+        `mode=${isOneTime ? 'payment' : 'subscription'}`,
         `success_url=${encodeURIComponent(successUrl)}`,
         `cancel_url=${encodeURIComponent(cancelUrl)}`,
         `line_items[0][price]=${encodeURIComponent(priceId)}`,
@@ -251,6 +305,14 @@ routerAdd('GET', '/backend/v1/billing/checkout-link', (e) => {
         'allow_promotion_codes=true',
         'billing_address_collection=auto',
       ]
+      if (isOneTime) {
+        params.push('payment_method_types[0]=pix')
+        params.push('payment_method_types[1]=card')
+        params.push('metadata[price_id]=' + encodeURIComponent(priceId))
+        params.push('metadata[plan]=ANUAL')
+        params.push('metadata[payment_type]=one_time')
+        params.push('metadata[pix]=enabled')
+      }
       if (customerEmail) {
         params.push(`customer_email=${encodeURIComponent(customerEmail)}`)
       }
@@ -311,15 +373,17 @@ routerAdd('GET', '/backend/v1/billing/checkout-link', (e) => {
           is_official: true,
         },
         annual: {
-          name: 'Plano Anual',
-          price_id: 'price_1UW0OhLpoAima4qdRW4Xmqs0',
-          payment_link: 'https://buy.stripe.com/aFa7sMgzAf0342ga5R3Nm02',
+          name: 'Plano Anual (pagamento único à vista — Pix ou cartão)',
+          price_id: 'price_1UaLhRLpoAima4qdVNRMJczt',
+          payment_link: '',
           price_label: '2.899,00',
           amount_cents: 289900,
           active: true,
           interval: 'year',
           badge: '2 meses grátis • Economia de R$ 665',
           is_official: true,
+          payment_type: 'one_time',
+          pix: true,
         },
       })
     }
@@ -330,10 +394,12 @@ routerAdd('GET', '/backend/v1/billing/checkout-link', (e) => {
     let priceLabel = ''
     let amountCents = 0
 
+    const isAnnualRequest = requestedInterval === 'annual' || requestedInterval === 'year'
+
     if (requestedModule === 'desempenho') {
-      if (requestedInterval === 'annual' || requestedInterval === 'year') {
-        targetPriceId = 'price_1UZs22LpoAima4qd2xUCt4c3'
-        moduleLabel = 'Avaliação de Desempenho (Anual)'
+      if (isAnnualRequest) {
+        targetPriceId = 'price_1UaLhvLpoAima4qdEfXrxBaS'
+        moduleLabel = 'Avaliação de Desempenho (Anual à vista)'
         priceLabel = '1.399,00'
         amountCents = 139900
       } else {
@@ -343,9 +409,9 @@ routerAdd('GET', '/backend/v1/billing/checkout-link', (e) => {
         amountCents = 15000
       }
     } else if (requestedModule === 'combo') {
-      if (requestedInterval === 'annual' || requestedInterval === 'year') {
-        targetPriceId = 'price_1UZs2HLpoAima4qdkMumJCvL'
-        moduleLabel = 'Combo Experiência + Desempenho (Anual)'
+      if (isAnnualRequest) {
+        targetPriceId = 'price_1UaLiALpoAima4qddhzJPnzs'
+        moduleLabel = 'Combo Experiência + Desempenho (Anual à vista)'
         priceLabel = '3.897,00'
         amountCents = 389700
       } else {
@@ -356,9 +422,9 @@ routerAdd('GET', '/backend/v1/billing/checkout-link', (e) => {
       }
     } else {
       // experiencia (padrão)
-      if (requestedInterval === 'annual' || requestedInterval === 'year') {
-        targetPriceId = 'price_1UW0OhLpoAima4qdRW4Xmqs0'
-        moduleLabel = 'Avaliação de Experiência (Anual)'
+      if (isAnnualRequest) {
+        targetPriceId = 'price_1UaLhRLpoAima4qdVNRMJczt'
+        moduleLabel = 'Avaliação de Experiência (Anual à vista)'
         priceLabel = '2.899,00'
         amountCents = 289900
       } else {
@@ -369,7 +435,13 @@ routerAdd('GET', '/backend/v1/billing/checkout-link', (e) => {
       }
     }
 
-    const checkoutResult = createStripeCheckoutUrlForPrice(targetPriceId, customerEmail)
+    const checkoutResult = createStripeCheckoutUrlForPrice(
+      targetPriceId,
+      customerEmail,
+      null,
+      null,
+      { mode: isAnnualRequest ? 'payment' : 'subscription' },
+    )
 
     if (checkoutResult.error || !checkoutResult.url) {
       return e.json(502, {
@@ -410,17 +482,24 @@ routerAdd('POST', '/backend/v1/billing/create-checkout-session', (e) => {
         String(body.interval || '').toLowerCase() === 'annual' ||
         String(body.interval || '').toLowerCase() === 'year'
       if (m === 'desempenho') {
-        priceId = isAnnual ? 'price_1UZs22LpoAima4qd2xUCt4c3' : 'price_1UZs1vLpoAima4qdpy6h3fIE'
+        priceId = isAnnual ? 'price_1UaLhvLpoAima4qdEfXrxBaS' : 'price_1UZs1vLpoAima4qdpy6h3fIE'
       } else if (m === 'combo') {
-        priceId = isAnnual ? 'price_1UZs2HLpoAima4qdkMumJCvL' : 'price_1UZs2BLpoAima4qdHILjzxQG'
+        priceId = isAnnual ? 'price_1UaLiALpoAima4qddhzJPnzs' : 'price_1UZs2BLpoAima4qdHILjzxQG'
       } else {
-        priceId = isAnnual ? 'price_1UW0OhLpoAima4qdRW4Xmqs0' : 'price_1UW08YLpoAima4qdNrVsYYC5'
+        priceId = isAnnual ? 'price_1UaLhRLpoAima4qdVNRMJczt' : 'price_1UW08YLpoAima4qdNrVsYYC5'
       }
     }
 
     if (!priceId) {
       priceId = 'price_1UW08YLpoAima4qdNrVsYYC5'
     }
+
+    const isOneTimeSession =
+      String(body.interval || '').toLowerCase() === 'annual' ||
+      String(body.interval || '').toLowerCase() === 'year' ||
+      (typeof STRIPE_PRICES_MAP[priceId] === 'object' &&
+        STRIPE_PRICES_MAP[priceId] &&
+        STRIPE_PRICES_MAP[priceId].paymentType === 'one_time')
 
     const customerEmail = body.customer_email
       ? String(body.customer_email).trim().toLowerCase()
@@ -438,19 +517,16 @@ routerAdd('POST', '/backend/v1/billing/create-checkout-session', (e) => {
     const successUrl = body.success_url || `${appUrl}/obrigado?session_id={CHECKOUT_SESSION_ID}`
     const cancelUrl = body.cancel_url || `${appUrl}/#precos`
 
-    // 1. Payment Links oficiais diretos conhecidos (Experiência)
-    if (priceId === 'price_1UW08YLpoAima4qdNrVsYYC5') {
+    // 1. Payment Links oficiais diretos conhecidos (Experiência — apenas MENSAL recorrente)
+    // O ANUAL de Experiência agora usa sessão mode=payment (pagamento único com Pix).
+    if (priceId === 'price_1UW08YLpoAima4qdNrVsYYC5' && !isOneTimeSession) {
       let link = 'https://buy.stripe.com/14AdRa2IK9FJ42gfqb3Nm00'
-      if (customerEmail) link += `?prefilled_email=${encodeURIComponent(customerEmail)}`
-      return e.json(200, { url: link, session_id: '' })
-    }
-    if (priceId === 'price_1UW0OhLpoAima4qdRW4Xmqs0') {
-      let link = 'https://buy.stripe.com/aFa7sMgzAf0342ga5R3Nm02'
       if (customerEmail) link += `?prefilled_email=${encodeURIComponent(customerEmail)}`
       return e.json(200, { url: link, session_id: '' })
     }
 
     // 2. Conector Stripe owner ($connectors.executeAsOwner) para Desempenho e Combo
+    // (e para o ANUAL à vista de todos os módulos, inclusive Experiência)
     let sessionUrl = ''
     let sessionId = ''
     let connectorError = ''
@@ -458,7 +534,7 @@ routerAdd('POST', '/backend/v1/billing/create-checkout-session', (e) => {
     if (typeof $connectors !== 'undefined' && typeof $connectors.executeAsOwner === 'function') {
       try {
         const connectorArgs = {
-          mode: 'subscription',
+          mode: isOneTimeSession ? 'payment' : 'subscription',
           line_items: [
             {
               price: priceId,
@@ -470,11 +546,23 @@ routerAdd('POST', '/backend/v1/billing/create-checkout-session', (e) => {
           allow_promotion_codes: true,
         }
 
+        if (isOneTimeSession) {
+          connectorArgs.payment_method_types = ['pix', 'card']
+          connectorArgs.metadata = {
+            price_id: priceId,
+            plan: 'ANUAL',
+            payment_type: 'one_time',
+            pix: 'enabled',
+          }
+        }
+
         if (customerEmail) {
           connectorArgs.customer_email = customerEmail
         }
 
-        console.log(`[stripe_checkout] Chamando conector Stripe para price_id: ${priceId}`)
+        console.log(
+          `[stripe_checkout] [POST] Chamando conector Stripe (mode=${isOneTimeSession ? 'payment' : 'subscription'}) para price_id: ${priceId}`,
+        )
         let connRes = null
         try {
           connRes = $connectors.executeAsOwner('STRIPE_CREATE_CHECKOUT_SESSION', connectorArgs)
@@ -527,7 +615,7 @@ routerAdd('POST', '/backend/v1/billing/create-checkout-session', (e) => {
 
     if (stripeKey) {
       const params = [
-        'mode=subscription',
+        `mode=${isOneTimeSession ? 'payment' : 'subscription'}`,
         `success_url=${encodeURIComponent(successUrl)}`,
         `cancel_url=${encodeURIComponent(cancelUrl)}`,
         `line_items[0][price]=${encodeURIComponent(priceId)}`,
@@ -535,6 +623,14 @@ routerAdd('POST', '/backend/v1/billing/create-checkout-session', (e) => {
         'allow_promotion_codes=true',
         'billing_address_collection=auto',
       ]
+      if (isOneTimeSession) {
+        params.push('payment_method_types[0]=pix')
+        params.push('payment_method_types[1]=card')
+        params.push('metadata[price_id]=' + encodeURIComponent(priceId))
+        params.push('metadata[plan]=ANUAL')
+        params.push('metadata[payment_type]=one_time')
+        params.push('metadata[pix]=enabled')
+      }
       if (customerEmail) {
         params.push(`customer_email=${encodeURIComponent(customerEmail)}`)
       }
@@ -603,6 +699,10 @@ const handleStripeWebhookEvent = (e) => {
     const stripeCustomerId = dataObject.customer || ''
     const stripeSubscriptionId = dataObject.subscription || ''
 
+    // Sessões mode=payment (pagamento único à vista) NÃO têm subscription:
+    // usam a própria sessão como referência da venda.
+    const stripePaymentId = dataObject.payment_intent || dataObject.id || ''
+
     // Identificar price_id contratado
     let priceId = ''
     if (dataObject.line_items && dataObject.line_items.data && dataObject.line_items.data[0]) {
@@ -626,6 +726,10 @@ const handleStripeWebhookEvent = (e) => {
       moduleLabel: 'Avaliação de Experiência',
       amountCents: dataObject.amount_total || 29700,
     }
+
+    // Pagamento ÚNICO à vista (anual com Pix/cartão): sem renovação automática,
+    // acesso liberado pelos `days` do price (365).
+    const isOneTimePayment = dataObject.mode === 'payment' || offerMeta.paymentType === 'one_time'
 
     if (!customerEmail) {
       console.warn('[stripe_webhook] E-mail não localizado no payload do evento.')
@@ -812,9 +916,17 @@ const handleStripeWebhookEvent = (e) => {
       saleRec.set('status', 'succeeded')
       saleRec.set('customer_name', customerName || customerEmail)
       saleRec.set('customer_email', customerEmail)
-      saleRec.set('payment_method', 'Stripe')
+      saleRec.set('payment_method', isOneTimePayment ? 'Stripe (Pix ou cartão à vista)' : 'Stripe')
       if (stripeSubscriptionId) saleRec.set('stripe_subscription_id', stripeSubscriptionId)
       if (stripeCustomerId) saleRec.set('stripe_customer_id', stripeCustomerId)
+      if (stripePaymentId) saleRec.set('stripe_event_id', stripePaymentId)
+      saleRec.set('metadata', {
+        module: offerMeta.module,
+        interval: offerMeta.interval,
+        price_id: priceId,
+        payment_type: isOneTimePayment ? 'one_time' : 'subscription',
+        pix: isOneTimePayment,
+      })
       $app.save(saleRec)
     } catch (saleErr) {
       console.warn('[stripe_webhook] Aviso ao registrar venda: ' + saleErr)
@@ -829,15 +941,22 @@ const handleStripeWebhookEvent = (e) => {
       } catch (_) {}
       if (appUrl.endsWith('/')) appUrl = appUrl.slice(0, -1)
 
+      const purchaseWord = isOneTimePayment ? 'compra' : 'assinatura'
+      const renewalWord = isOneTimePayment
+        ? `O acesso ao módulo está garantido até ${validUntilIso} (12 meses, pagamento único à vista, sem renovação automática).`
+        : 'Sua assinatura foi renovada com sucesso.'
+
       const subject = isNewClient
         ? '🎉 Bem-vindo ao Sistema! Seu acesso está ativo e liberado'
-        : `Confirmação de Pagamento: Acesso renovado ao módulo ${offerMeta.moduleLabel}`
+        : isOneTimePayment
+          ? `Confirmação de Pagamento: Acesso liberado ao módulo ${offerMeta.moduleLabel}`
+          : `Confirmação de Pagamento: Acesso renovado ao módulo ${offerMeta.moduleLabel}`
 
       const textBody = isNewClient
         ? [
             `Olá, ${customerName || 'Cliente'}!`,
             '',
-            `Sua assinatura do módulo ${offerMeta.moduleLabel} foi confirmada com sucesso na Stripe e seu acesso ao sistema já está ATIVO E LIBERADO PARA USO!`,
+            `Sua ${purchaseWord} do módulo ${offerMeta.moduleLabel} foi confirmada com sucesso na Stripe e seu acesso ao sistema já está ATIVO E LIBERADO PARA USO!`,
             '',
             `DADOS DE ACESSO AO SISTEMA:`,
             `• Link de Acesso: ${appUrl}/login`,
@@ -857,7 +976,7 @@ const handleStripeWebhookEvent = (e) => {
             `Olá, ${customerName || 'Cliente'}!`,
             '',
             `Confirmamos o recebimento do seu pagamento na Stripe referente ao módulo ${offerMeta.moduleLabel}.`,
-            `Sua assinatura foi renovada com sucesso até ${validUntilIso}.`,
+            renewalWord,
             '',
             `Acesse o sistema: ${appUrl}/login`,
           ].join('\n')
@@ -869,8 +988,8 @@ const handleStripeWebhookEvent = (e) => {
             <p style="color: #FFFFFF; margin: 6px 0 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: 1px;">Acesso Ativo e Liberado</p>
           </div>
           <div style="color: #333333; line-height: 1.6; font-size: 15px;">
-            <p>Olá, <strong>${customerName || 'Cliente'}</strong>!</p>
-            <p>Sua assinatura do módulo <strong>${offerMeta.moduleLabel}</strong> foi confirmada com sucesso pela Stripe e o sistema já está <strong>ativo e pronto para uso</strong>.</p>
+           <p>Olá, <strong>${customerName || 'Cliente'}</strong>!</p>
+            <p>Sua ${purchaseWord} do módulo <strong>${offerMeta.moduleLabel}</strong> foi confirmada com sucesso pela Stripe e o sistema já está <strong>ativo e pronto para uso</strong>.</p>
             
             ${
               isNewClient
@@ -887,7 +1006,7 @@ const handleStripeWebhookEvent = (e) => {
             `
                 : `
               <div style="background-color: #F8F9FA; border-left: 4px solid #54D769; padding: 14px 16px; margin: 20px 0; border-radius: 4px;">
-                <p style="margin: 0; font-size: 14px;"><strong>Validade estendida até:</strong> ${validUntilIso}</p>
+                <p style="margin: 0; font-size: 14px;"><strong>Validade estendida até:</strong> ${validUntilIso} ${isOneTimePayment ? '(pagamento único à vista — sem renovação automática)' : ''}</p>
               </div>
             `
             }
