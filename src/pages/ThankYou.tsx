@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import React, { useEffect, useRef } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   CheckCircle2,
   ArrowRight,
@@ -18,13 +18,26 @@ import { AppLogo } from '@/components/AppLogo'
 import { SYSTEM_CONTACTS } from '@/lib/contacts'
 import { downloadManualPdf, syncManualAssetToBackend } from '@/lib/manualService'
 
-import { trackPurchaseConversion } from '@/lib/googleAds'
+import { clearPendingPurchase, getPendingPurchase, trackPurchaseConversion } from '@/lib/googleAds'
 
 export const ThankYou: React.FC = () => {
-  // Dispara o evento oficial de conversão de compra no Google Ads uma única vez ao montar
+  const [searchParams] = useSearchParams()
+  const sessionId = searchParams.get('session_id') || ''
+  const conversionTrackedRef = useRef(false)
+
+  // Dispara o evento oficial de conversão de compra no Google Ads uma única vez,
+  // com o valor e a moeda do plano escolhido no checkout
   useEffect(() => {
-    trackPurchaseConversion()
-  }, [])
+    if (conversionTrackedRef.current) return
+    conversionTrackedRef.current = true
+    const pending = getPendingPurchase()
+    trackPurchaseConversion({
+      transactionId: sessionId,
+      value: pending?.value,
+      currency: pending?.currency,
+    })
+    clearPendingPurchase()
+  }, [sessionId])
 
   useEffect(() => {
     syncManualAssetToBackend().catch(() => {})

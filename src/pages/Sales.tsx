@@ -51,7 +51,7 @@ import {
   buildCheckoutUrl,
 } from '@/lib/stripeCheckout'
 import { useSearchParams } from 'react-router-dom'
-import { initGoogleAds } from '@/lib/googleAds'
+import { initGoogleAds, savePendingPurchase } from '@/lib/googleAds'
 import { LeadCaptureSection } from '@/components/LeadCaptureSection'
 
 export const Sales: React.FC = () => {
@@ -155,6 +155,11 @@ export const Sales: React.FC = () => {
     const planConfig = billingPeriod === 'monthly' ? offer.monthly : offer.annual
     const priceId = planConfig?.price_id
     let paymentLink = planConfig?.payment_link
+
+    // Guarda o valor do plano para a página de sucesso disparar a conversão do Google Ads
+    if (planConfig?.amount_cents > 0) {
+      savePendingPurchase({ value: planConfig.amount_cents / 100, currency: 'BRL' })
+    }
 
     // 1. Se existir um link direto oficial (como os de Experiência já existentes)
     if (

@@ -17,7 +17,7 @@ describe('googleAds helper', () => {
 
   it('deve ter as constantes oficiais corretas do Google Ads', () => {
     expect(GOOGLE_ADS_CONVERSION_ID).toBe('AW-17085357710')
-    expect(GOOGLE_ADS_PURCHASE_CONVERSION_SEND_TO).toBe('AW-17085357710/h_UtCK-rzLIdEI6999I_')
+    expect(GOOGLE_ADS_PURCHASE_CONVERSION_SEND_TO).toBe('AW-17085357710/orH9CJz52MgdEI6999I_')
   })
 
   it('deve inicializar window.dataLayer e window.gtag apenas uma vez no head', () => {
