@@ -596,7 +596,7 @@ export const Sales: React.FC = () => {
                   <div className="w-3 h-3 rounded-full bg-amber-400" />
                   <div className="w-3 h-3 rounded-full bg-emerald-400" />
                   <span className="ml-3 text-xs text-slate-500 font-mono">
-                    app.avaliacaodeexperiencia.com.br
+                    avaliacao-experiencia-desempenho.goskip.app
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-xs text-emerald-700 font-semibold bg-emerald-50 border border-emerald-200/60 px-2.5 py-1 rounded-md">
